@@ -1,0 +1,233 @@
+<view class="container">
+  <view class="header">
+    <text class="title">AI模型部署资源计算器</text>
+    <text class="subtitle">精确计算大语言模型部署所需的GPU资源与带宽</text>
+  </view>
+
+  <view class="main-grid">
+    <!-- 模型配置 -->
+    <view class="card">
+      <view class="card-title">
+        <text>模型配置</text>
+      </view>
+      
+      <view class="form-group">
+        <text class="label">模型类型</text>
+        <picker bindchange="onModelTypeChange" value="{{modelTypeIndex}}" range="{{modelTypesForPicker}}" range-key="name">
+          <view class="picker">{{modelTypesForPicker[modelTypeIndex] ? modelTypesForPicker[modelTypeIndex].name : '自定义模型'}}</view>
+        </picker>
+      </view>
+
+      <view class="form-group">
+        <text class="label">参数量 (10亿)</text>
+        <input type="number" value="{{modelParams}}" bindinput="onModelParamsChange" class="input-number" />
+      </view>
+
+      <view class="form-group">
+        <text class="label">推理精度</text>
+        <picker bindchange="onPrecisionChange" value="{{precisionIndex}}" range="{{precisionOptions}}" range-key="name">
+          <view class="picker">{{precisionOptions[precisionIndex] ? precisionOptions[precisionIndex].name : 'FP8 (8位浮点)'}}</view>
+        </picker>
+      </view>
+
+      <view class="form-group">
+        <text class="label">上下文长度 (tokens)</text>
+        <picker bindchange="onContextLengthChange" value="{{contextLengthIndex}}" range="{{contextLengthOptions}}" range-key="name">
+          <view class="picker">{{contextLengthOptions[contextLengthIndex] ? contextLengthOptions[contextLengthIndex].name : '64K tokens'}}</view>
+        </picker>
+      </view>
+    </view>
+
+    <!-- 性能配置 -->
+    <view class="card">
+      <view class="card-title">
+        <text>性能需求</text>
+      </view>
+      
+      <view class="form-group">
+        <text class="label">并发请求数</text>
+        <picker bindchange="onConcurrentChange" value="{{concurrentIndex}}" range="{{concurrentOptions}}" range-key="name">
+          <view class="picker">{{concurrentOptions[concurrentIndex] ? concurrentOptions[concurrentIndex].name : '1 并发'}}</view>
+        </picker>
+      </view>
+
+      <view class="form-group">
+        <text class="label">KV Cache优化</text>
+        <picker bindchange="onKvCacheOptChange" value="{{kvCacheOptIndex}}" range="{{kvCacheOptOptions}}" range-key="name">
+          <view class="picker">{{kvCacheOptOptions[kvCacheOptIndex] ? kvCacheOptOptions[kvCacheOptIndex].name : 'MLA优化 (Multi-head Latent)'}}</view>
+        </picker>
+      </view>
+
+      <view class="form-group">
+        <text class="label">每token显存占用 (KB)</text>
+        <input type="number" value="{{kvPerToken}}" bindinput="onKvPerTokenChange" class="input-number" />
+      </view>
+
+      <view class="form-group">
+        <text class="label">期望延迟</text>
+        <picker bindchange="onLatencyChange" value="{{latencyIndex}}" range="{{latencyOptions}}" range-key="name">
+          <view class="picker">{{latencyOptions[latencyIndex] ? latencyOptions[latencyIndex].name : '中等延迟 (100-300ms)'}}</view>
+        </picker>
+      </view>
+
+      <button class="calculate-button" bindtap="calculate">计算资源需求</button>
+    </view>
+
+    <!-- 计算结果 -->
+    <view wx:if="{{showResults}}" class="card results-card" id="results">
+      <view class="card-title">
+        <text>计算结果</text>
+      </view>
+
+      <!-- 最推荐方案 -->
+      <view class="result-section best-solution-section">
+        <view class="result-title best-solution-title">
+          <text>⭐ 最推荐方案</text>
+        </view>
+        <view class="best-solution-container">
+          <view wx:if="{{bestSolution.name}}">
+            <view class="best-solution-header">
+              <text class="best-solution-name">{{bestSolution.name}} × {{bestSolution.numGPUs}} 卡</text>
+              <text class="vendor-tag" style="background: {{bestSolution.vendorColor}};">{{bestSolution.vendor}}</text>
+            </view>
+            <view class="best-solution-details">
+              <text>单卡: {{bestSolution.memory}} GB | 总显存: {{bestSolution.totalMemory}} GB | 利用率: {{bestSolution.utilization}}%
+</text>
+              <text>单卡带宽: {{bestSolution.bandwidth}} GB/s | 总带宽: {{bestSolution.totalBandwidthTBps}} TB/s</text>
+            </view>
+            
+            <view class="score-grid">
+              <view class="score-item">
+                <text class="score-label">价格</text>
+                <text class="score-value">{{bestSolution.priceLevel}}</text>
+                <text class="score-score">{{bestSolution.priceScoreStr}}分</text>
+              </view>
+              <view class="score-item">
+                <text class="score-label">稳定性</text>
+                <text class="score-value">{{bestSolution.stabilityLevel}}</text>
+                <text class="score-score">{{bestSolution.stabilityScoreStr}}分</text>
+              </view>
+              <view class="score-item">
+                <text class="score-label">可获取性</text>
+                <text class="score-value">{{bestSolution.availabilityLevel}}</text>
+                <text class="score-score">{{bestSolution.availabilityScoreStr}}分</text>
+              </view>
+            </view>
+            
+            <view class="total-score">
+              <text class="total-score-label">综合评分</text>
+              <text class="total-score-value">{{bestSolution.totalScoreStr}}</text>
+              <text class="total-score-max">满分100分</text>
+            </view>
+            
+            <view class="recommend-reason">
+              <text class="recommend-reason-label">推荐理由:</text>
+              <text>{{getRecommendationReason(bestSolution)}}</text>
+            </view>
+          </view>
+          <view wx:else>
+            <view class="best-solution-header">
+              <text class="best-solution-name">-</text>
+            </view>
+            <view class="best-solution-details">
+              <text>单卡: - GB | 总显存: - GB | 利用率: - %
+</text>
+              <text>单卡带宽: - GB/s | 总带宽: - TB/s</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="result-section">
+        <view class="result-title">
+          <text>显存需求分析</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">模型参数显存</text>
+          <text class="metric-value">{{modelMemory}}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">KV Cache显存</text>
+          <text class="metric-value">{{kvMemory}}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">总显存需求</text>
+          <text class="metric-value">{{totalMemory}}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">推荐显存配置</text>
+          <text class="metric-value">{{recommendMemory}}</text>
+        </view>
+      </view>
+
+      <view class="result-section">
+        <view class="result-title">
+          <text>GPU方案推荐</text>
+        </view>
+        <view wx:if="{{gpuOptions.length > 0}}">
+          <view wx:for="{{gpuOptions}}" wx:key="index" class="gpu-option">
+            <view wx:if="{{item.warning}}">
+              <text class="warning-text">{{item.content}}</text>
+            </view>
+            <view wx:else>
+              <view class="gpu-title">
+                <text>{{item.name}} × {{item.numGPUs}} 卡</text>
+                <text wx:if="{{item.badge}}" class="tag">{{item.badge}}</text>
+                <text class="vendor-tag secondary" style="background: #ff6b9d;">{{item.vendor}}</text>
+              </view>
+              <view class="gpu-details">
+                <text>单卡: {{item.memory}} GB | 总显存: {{item.totalMemory}} GB | 利用率: {{item.utilization}}%
+</text>
+                <text>单卡带宽: {{item.bandwidth}} GB/s | 总带宽: {{item.totalBandwidthTBps}} TB/s | 单卡价格: {{item.priceRange}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+        <view wx:else class="gpu-option">
+          <text class="placeholder-text">暂无推荐方案</text>
+        </view>
+      </view>
+
+      <view class="result-section">
+        <view class="result-title">
+          <text>性能指标</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">Token生成速度</text>
+          <text class="metric-value">{{tokenSpeed}}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">推理吞吐量</text>
+          <text class="metric-value">{{throughput}}</text>
+        </view>
+        <view class="metric">
+          <text class="metric-label">GPU间通信带宽需求</text>
+          <text class="metric-value">{{bandwidth}}</text>
+        </view>
+      </view>
+
+      <view class="formula-section">
+        <view class="formula-title">
+          <text>计算依据</text>
+        </view>
+        <view class="formula">
+          <text user-select="true">{{formulaDetail}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{warningMsg}}" class="warning">
+        <text>{{warningMsg}}</text>
+      </view>
+    </view>
+    
+    <!-- 提示信息 -->
+    <view wx:else class="card results-card" id="results">
+      <view class="card-title">
+        <text>计算结果</text>
+      </view>
+      <view class="result-placeholder">
+        <text class="placeholder-text">点击上方"计算资源需求"按钮查看结果</text>
+      </view>
+    </view>
+  </view>
+</view>
